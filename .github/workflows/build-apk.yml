@@ -1,3 +1,4 @@
+
 name: Build Metal Archives APK
 
 on:
@@ -11,6 +12,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
       - name: Extract Android project
         run: |
           mkdir extracted
@@ -20,18 +32,24 @@ jobs:
             exit 1
           fi
           unzip -q "$ZIP" -d extracted
-          GRADLEW=$(find extracted -name gradlew -type f | head -n 1)
-          if [ -z "$GRADLEW" ]; then
-            echo "Gradle wrapper not found in ZIP"
+
+          PROJECT_DIR=$(dirname "$(find extracted -type f \( -name settings.gradle -o -name settings.gradle.kts \) | head -n 1)")
+
+          if [ "$PROJECT_DIR" = "extracted" ] || [ -z "$PROJECT_DIR" ]; then
+            PROJECT_DIR=$(dirname "$(find extracted -type f \( -name build.gradle -o -name build.gradle.kts \) | head -n 1)")
+          fi
+
+          if [ -z "$PROJECT_DIR" ] || [ "$PROJECT_DIR" = "extracted" ]; then
+            echo "Could not find Android Gradle project"
+            find extracted -maxdepth 4 -type f
             exit 1
           fi
-          cd "$(dirname "$GRADLEW")"
-          chmod +x gradlew
-          ./gradlew assembleDebug
-          find . -path "*/build/outputs/apk/debug/*.apk" -exec cp {} "$GITHUB_WORKSPACE/Metal-Archives.apk" \;
+
+          gradle -p "$PROJECT_DIR" assembleDebug
 
       - name: Save APK
         uses: actions/upload-artifact@v4
         with:
           name: Metal-Archives-APK
-          path: Metal-Archives.apk
+          path: extracted/**/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
